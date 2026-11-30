@@ -55,12 +55,15 @@ export function importGame(pgn: string, actualResult?: GameResult): MyGame {
     throw new Error('My Games currently imports standard chess games from the starting position.');
   }
   const moves = chess.history();
-  replay(moves);
-  const known = actualResult ?? headers.Result ?? '*';
+  const compiled = replay(moves);
+  const known = actualResult ?? headers.ActualResult ?? headers.Result ?? '*';
   if (!['*', '1-0', '0-1', '1/2-1/2'].includes(known)) throw new Error('Choose a valid game result.');
   return {
     schema: 'chessquest/my-game@1', id: crypto.randomUUID(), headers: { ...headers, Result: '*' },
-    moves, notes: {}, confirmedPlies: 0, complete: false, heldContinuation: [], history: [],
+    moves, notes: Object.fromEntries(chess.getComments().flatMap(({ fen, comment }) => {
+      const ply = compiled.positions.indexOf(fen);
+      return ply >= 0 ? [[String(ply), comment]] : [];
+    })), confirmedPlies: 0, complete: false, heldContinuation: [], history: [],
     actualResult: known as GameResult, sourcePgn: pgn,
     sourceNote: problem ? `Import stopped at ${moveLabel(moves.length)}. ${problem}. Original PGN kept in the backup.` : 'Imported notation is provisional until checked against the scoresheet.',
     orientation: 'black', updatedAt: Date.now(),
@@ -94,6 +97,10 @@ export function editMove(game: MyGame, index: number, text: string): MyGame {
 export function undoEdit(game: MyGame): MyGame {
   const last = game.history.at(-1);
   return last ? { ...game, ...revision(last), history: game.history.slice(0, -1), updatedAt: Date.now() } : game;
+}
+
+export function discardHeldContinuation(game: MyGame): MyGame {
+  return { ...game, heldContinuation: [], complete: false, history: [...game.history.slice(-9), revision(game)], updatedAt: Date.now() };
 }
 
 export function confirmMove(game: MyGame): MyGame {

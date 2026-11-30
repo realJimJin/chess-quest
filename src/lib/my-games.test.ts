@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { completeGame, confirmMove, editMove, exportPgn, importGame, replay, undoEdit, validateGame } from './my-games';
+import { completeGame, confirmMove, discardHeldContinuation, editMove, exportPgn, importGame, replay, undoEdit, validateGame } from './my-games';
 
 const pgn = '[Event "Test game"]\n[White "White"]\n[Black "Black"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *';
 
@@ -81,5 +81,18 @@ describe('private game transcription', () => {
     const game = { ...importGame(pgn), notes: { '0': 'Before', '2': 'Think {carefully}' } };
     const chess = new Chess(); chess.loadPgn(exportPgn(game));
     expect(chess.getComments().map(c => c.comment)).toEqual(['Before', 'Think carefully']);
+    const reimported = importGame(exportPgn({ ...game, actualResult: '1-0' }));
+    expect(reimported.notes).toEqual({ '0': 'Before', '2': 'Think carefully' });
+    expect(reimported.actualResult).toBe('1-0');
+    expect(reimported.confirmedPlies).toBe(0);
+  });
+  it('lets a user clear an incorrect old continuation without losing undo', () => {
+    const changed = editMove(importGame(pgn), 2, 'Bc4');
+    const cleared = discardHeldContinuation(changed);
+    expect(cleared.heldContinuation).toEqual([]);
+    expect(cleared.moves).toEqual(changed.moves);
+    expect(cleared.sourcePgn).toEqual(pgn);
+    expect(cleared.confirmedPlies).toBe(0);
+    expect(undoEdit(cleared).heldContinuation).toEqual(changed.heldContinuation);
   });
 });

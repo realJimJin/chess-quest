@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Board from '../Board';
-import { completeGame, confirmMove, editMove, exportPgn, importGame, moveLabel, replay, undoEdit, validateGame, type GameResult, type MyGame } from '@/lib/my-games';
+import { completeGame, confirmMove, discardHeldContinuation, editMove, exportPgn, importGame, moveLabel, replay, undoEdit, validateGame, type GameResult, type MyGame } from '@/lib/my-games';
 import { importOnce, listGames, openGameLink, saveGame } from '@/lib/my-games-store';
 import styles from './my-games.module.css';
 
@@ -159,7 +159,7 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
           {index < game.moves.length - 1 && <p className={styles.caption}>Changing this move holds the later moves for review. The earlier prefix stays intact. Undo restores the original moves and notes.</p>}
           {error && <p role="alert">{error}</p>}
           <div className={styles.controls}><button className="btn" disabled={!moveText.trim()} onClick={edit}>Save move as provisional</button>{game.history.length > 0 && <button className="btn" onClick={() => { onChange(undoEdit(game)); setError(''); setEditAt(-1); setWholeGame(false); }}>Undo notation edit</button>}</div>
-          {game.heldContinuation.length > 0 && <details><summary>Earlier continuation held for review ({game.heldContinuation.length} moves)</summary><p>{game.heldContinuation.join(' ')}</p><p>These moves are preserved but not replayed. Re-enter them one at a time only after checking your source.</p></details>}
+          {game.heldContinuation.length > 0 && <details><summary>Earlier continuation held for review ({game.heldContinuation.length} moves)</summary><p>{game.heldContinuation.join(' ')}</p><p>These moves are preserved but not replayed. Re-enter them one at a time only after checking your source.</p><button className="btn" onClick={() => { if (window.confirm('Clear this old continuation from the review list? Only do this after checking your source. Undo can restore it.')) onChange(discardHeldContinuation(game)); }}>Clear reviewed old continuation</button></details>}
         </section>
         {!game.complete && <section className={styles.panel} aria-label="Source verification"><h3>Check against the scoresheet</h3>
           {game.confirmedPlies < game.moves.length ? <><p>Check <strong>{moveLabel(game.confirmedPlies)}: {game.moves[game.confirmedPlies]}</strong>. Confirm only if the scoresheet or your correction establishes it.</p>
