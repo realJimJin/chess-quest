@@ -99,7 +99,20 @@ export default function MyGamesPage() {
 
 function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame) => void }) {
   const boardFocus = useRef<HTMLDivElement>(null);
-  useEffect(() => { boardFocus.current?.focus(); }, []);
+  useEffect(() => {
+    const board = boardFocus.current;
+    if (!board) return;
+    // Chessground acquires its size after mount. Wait for that layout before
+    // focusing, otherwise the browser scrolls to a zero-height placeholder.
+    const observer = new ResizeObserver(() => {
+      if (board.getBoundingClientRect().height < 100) return;
+      board.focus({ preventScroll: true });
+      board.scrollIntoView({ block: 'center', behavior: 'instant' });
+      observer.disconnect();
+    });
+    observer.observe(board);
+    return () => observer.disconnect();
+  }, []);
   const compiled = useMemo(() => replay(game.moves), [game.moves]);
   const [cursor, setCursor] = useState(0);
   const ply = Math.min(cursor, game.moves.length);
