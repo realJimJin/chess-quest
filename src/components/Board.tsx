@@ -26,7 +26,11 @@ export default function Board({ fen, orientation, interactive, onMove, lastMove,
   const cg = useRef<Api | null>(null);
   const cb = useRef(onMove);
   const fenRef = useRef(fen);
-  const [promo, setPromo] = useState<{ from: string; to: string } | null>(null);
+  const initial = useRef({ fen, orientation });
+  const [pendingPromo, setPromo] = useState<{ from: string; to: string; fen: string; resetKey?: number } | null>(null);
+  const promo = pendingPromo?.fen === fen && pendingPromo.resetKey === resetKey ? pendingPromo : null;
+  // Navigation cancels a pending promotion without tearing down the board.
+  if (pendingPromo && !promo) setPromo(null);
   // The tap that completes the pawn move also produces a click a moment later; clicks that
   // arrive this soon after the picker opens belong to that tap and must not act on the picker.
   const promoOpenedAt = useRef(0);
@@ -34,12 +38,14 @@ export default function Board({ fen, orientation, interactive, onMove, lastMove,
 
   useEffect(() => {
     if (!el.current) return;
-    const api = Chessground(el.current, { coordinates: true, animation: { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180 }, highlight: { lastMove: true, check: true }, draggable: { showGhost: true } });
+    const api = Chessground(el.current, { fen: initial.current.fen.split(" ")[0], orientation: initial.current.orientation, coordinates: true, animation: { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180 }, highlight: { lastMove: true, check: true }, draggable: { showGhost: true } });
     cg.current = api;
     const ro = new ResizeObserver(() => api.redrawAll());
     ro.observe(el.current);
     return () => { ro.disconnect(); api.destroy(); cg.current = null; };
   }, []);
+
+  useEffect(() => { cg.current?.cancelMove(); }, [fen, resetKey]);
 
   useEffect(() => {
     const api = cg.current;
@@ -53,7 +59,7 @@ export default function Board({ fen, orientation, interactive, onMove, lastMove,
       movable: {
         free: false, color: interactive ? turn : undefined, dests: dests as Map<Key, Key[]>, showDests: true,
         events: { after: (from, to) => {
-          if (needsPromotion(fenRef.current, from, to)) { promoOpenedAt.current = Date.now(); setPromo({ from, to }); }
+          if (needsPromotion(fenRef.current, from, to)) { promoOpenedAt.current = Date.now(); setPromo({ from, to, fen: fenRef.current, resetKey }); }
           else cb.current?.({ from, to });
         } },
       },
@@ -75,7 +81,7 @@ export default function Board({ fen, orientation, interactive, onMove, lastMove,
             <div className="flex gap-2">
               {PROMO.map(([p, glyph]) => (
                 <button key={p} data-testid={`promo-${p}`} className="btn h-14 w-14 text-4xl leading-none text-white"
-                  onClick={() => { if (Date.now() - promoOpenedAt.current <= 400) return; const m = promo; setPromo(null); cb.current?.({ ...m, promotion: p }); }}>{glyph}</button>
+                  onClick={() => { if (Date.now() - promoOpenedAt.current <= 400) return; const m = promo; setPromo(null); cb.current?.({ from: m.from, to: m.to, promotion: p }); }}>{glyph}</button>
               ))}
             </div>
             <button className="btn btn-ghost text-xs" data-testid="promo-cancel" onClick={() => { if (Date.now() - promoOpenedAt.current > 400) cancelPromo(); }}>Cancel — take the move back</button>

@@ -190,7 +190,7 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
             : <><span>Drag a piece or tap two squares to try a line.</span><button className="btn" onClick={() => { setLine(createAnalysisLine(compiled.positions[ply], ply)); setLineError(''); setBoardReset(r => r + 1); }}>Try a line</button></>}
         </div>
         <div ref={boardFocus} tabIndex={-1} aria-label="Replay board" data-testid="game-board" data-orientation={orientation} data-ply={ply} data-analysis-ply={line?.cursor} data-mode={line ? 'analysis' : 'recorded'}>
-          <Board key={boardReset} fen={displayFen} orientation={orientation} interactive={true} onMove={tryLineMove} lastMove={last ? [last.from, last.to] : null} />
+          <Board resetKey={boardReset} fen={displayFen} orientation={orientation} interactive={true} onMove={tryLineMove} lastMove={last ? [last.from, last.to] : null} />
         </div>
         <div className={styles.controls} aria-label="Replay controls">
           <button className="btn" aria-label="First position" disabled={displayPly === 0} onClick={() => navigateBoard(0)}>Start</button>
