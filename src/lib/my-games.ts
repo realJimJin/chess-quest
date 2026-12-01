@@ -16,6 +16,7 @@ export interface MyGame extends GameRevision {
   actualResult: GameResult;
   sourcePgn: string;
   sourceNote: string;
+  sourceRevision?: number;
   orientation: 'black' | 'white';
   history: GameRevision[];
   updatedAt: number;
@@ -72,6 +73,27 @@ export function importGame(pgn: string, actualResult?: GameResult): MyGame {
 
 function revision(game: GameRevision): GameRevision {
   return { moves: [...game.moves], notes: { ...game.notes }, confirmedPlies: game.confirmedPlies, complete: game.complete, heldContinuation: [...game.heldContinuation] };
+}
+
+/** A later source review may extend an agreeing draft, never overwrite an edit. */
+export function mergeSourceUpdate(existing: MyGame, incoming: MyGame): MyGame {
+  if ((incoming.sourceRevision ?? 0) <= (existing.sourceRevision ?? 0)) return existing;
+  if (existing.id !== incoming.id) throw new Error('The source update belongs to another game.');
+  const shared = Math.min(existing.moves.length, incoming.moves.length);
+  for (let i = 0; i < shared; i++) {
+    if (existing.moves[i] !== incoming.moves[i]) throw new Error(`The scoresheet update differs from your saved move at ${moveLabel(i)}. Your saved moves and notes are unchanged. Open My Games without the import link to review that move first.`);
+  }
+  if (existing.actualResult !== '*' && incoming.actualResult !== '*' && existing.actualResult !== incoming.actualResult) throw new Error('The scoresheet result differs from your saved result. Your game is unchanged.');
+  if (existing.heldContinuation.length && incoming.moves.length > existing.moves.length) throw new Error('Resolve your held continuation before applying this scoresheet update. Your saved moves and notes are unchanged.');
+  const extendsGame = incoming.moves.length > existing.moves.length;
+  return {
+    ...existing, moves: extendsGame ? [...incoming.moves] : existing.moves,
+    confirmedPlies: Math.max(existing.confirmedPlies, incoming.confirmedPlies),
+    complete: extendsGame ? false : existing.complete,
+    actualResult: existing.actualResult === '*' ? incoming.actualResult : existing.actualResult,
+    sourcePgn: incoming.sourcePgn, sourceNote: incoming.sourceNote, sourceRevision: incoming.sourceRevision,
+    history: [...existing.history.slice(-9), revision(existing)], updatedAt: Date.now(),
+  };
 }
 
 /** Replace just one move. Keep the earlier prefix; hold the old tail for manual review. */
@@ -136,7 +158,8 @@ export function validateGame(raw: unknown): MyGame {
       Object.entries(g.headers).some(([key, value]) => !/^[A-Za-z][A-Za-z0-9_]*$/.test(key) || typeof value !== 'string' || value.length > 1000) ||
       !['*', '1-0', '0-1', '1/2-1/2'].includes(g.actualResult) || !['black', 'white'].includes(g.orientation) ||
       typeof g.sourcePgn !== 'string' || g.sourcePgn.length > 100_000 || typeof g.sourceNote !== 'string' || g.sourceNote.length > 2000 ||
-      !Number.isFinite(g.updatedAt) || !Array.isArray(g.history) || g.history.length > 10) throw new Error('Invalid private game file.');
+      !Number.isFinite(g.updatedAt) || !Array.isArray(g.history) || g.history.length > 10 ||
+      (g.sourceRevision !== undefined && (!Number.isInteger(g.sourceRevision) || g.sourceRevision < 1))) throw new Error('Invalid private game file.');
   for (const r of [g, ...g.history]) {
     if (!r || !Array.isArray(r.moves) || r.moves.length > 1000 || r.moves.some(m => typeof m !== 'string' || m.length > 20) ||
         !Number.isInteger(r.confirmedPlies) || r.confirmedPlies < 0 || r.confirmedPlies > r.moves.length || typeof r.complete !== 'boolean' ||

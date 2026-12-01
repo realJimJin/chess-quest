@@ -29,12 +29,17 @@ export default function MyGamesPage() {
     let live = true;
     async function load() {
       try {
+        await queue.current;
+        const requestedPly = Number(new URLSearchParams(window.location.hash.slice(1)).get('ply') ?? 0);
         const imported = await openGameLink(window.location.hash);
         const stored = await listGames();
         if (!live) return;
         const id = imported?.id ?? new URLSearchParams(window.location.hash.slice(1)).get('game') ?? stored[0]?.id ?? '';
         setGames(stored); setSelected(id); setReady(true); setError('');
-        if (imported) { window.history.replaceState(null, '', `#game=${imported.id}`); setStatus('Private draft saved on this device.'); }
+        if (imported) {
+          const at = Number.isInteger(requestedPly) && requestedPly > 0 ? `&ply=${Math.min(requestedPly, imported.moves.length)}` : '';
+          window.history.replaceState(null, '', `#game=${imported.id}${at}`); setStatus('Private draft saved on this device.');
+        }
       } catch (e) { if (live) setError(`${(e as Error).message} Existing data was not overwritten. Reload to retry.`); }
     }
     void load();
@@ -93,7 +98,7 @@ export default function MyGamesPage() {
       <button className="btn btn-primary" disabled={!pgn.trim() || busy || !ready} onClick={() => void importPgn()}>Save draft &amp; open replay</button>
     </section>}
     {games.length > 0 && <label className={styles.selector}>Your games<select className="field" value={game?.id ?? ''} onChange={e => { const g = games.find(g => g.id === e.target.value); if (g) select(g); }}><option value="" disabled>Choose a game</option>{games.map(g => <option key={g.id} value={g.id}>{g.headers.White || 'White'} — {g.headers.Black || 'Black'} · {g.headers.Event || 'Game'}{g.headers.Round ? ` · R${g.headers.Round}` : ''} · {g.complete ? 'Verified' : 'Draft'}</option>)}</select></label>}
-    {game && <GameReplay key={game.id} game={game} onChange={persist} />}
+    {game && <GameReplay key={`${game.id}:${game.sourceRevision ?? 0}`} game={game} onChange={persist} />}
   </section>;
 }
 
@@ -114,7 +119,10 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
     return () => observer.disconnect();
   }, []);
   const compiled = useMemo(() => replay(game.moves), [game.moves]);
-  const [cursor, setCursor] = useState(0);
+  const [cursor, setCursor] = useState(() => {
+    const requested = typeof window === 'undefined' ? 0 : Number(new URLSearchParams(window.location.hash.slice(1)).get('ply') ?? 0);
+    return Number.isInteger(requested) && requested >= 0 ? Math.min(requested, game.moves.length) : 0;
+  });
   const ply = Math.min(cursor, game.moves.length);
   const [orientation, setOrientation] = useState(game.orientation);
   const [editAt, setEditAt] = useState(-1);

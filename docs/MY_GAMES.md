@@ -13,6 +13,7 @@ Game data is never bundled into the public source. A private delivery is an AES-
 - A correction changes one move, keeps the preceding prefix, and holds the later moves for manual review. Source confirmation is invalidated from the correction onward. The last ten notation revisions preserve the old moves and notes for undo/backup.
 - Every edited or imported line is validated from the starting position. Unsupported FEN starts and variants fail explicitly.
 - Notes are keyed by replay position. Queued saves prevent an older note write from overtaking a newer write. Storage errors stay visible with retry and backup controls.
+- Newer `sourceRevision` deliveries for the same game may confirm or extend an agreeing mainline. Local notes, orientation and further user-entered moves survive. A conflicting move, result or unresolved held continuation blocks the update without changing the saved game. Older links never downgrade a newer source review.
 
 ## Checks
 

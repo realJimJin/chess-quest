@@ -1,5 +1,5 @@
 import { createStore, get, values, set, update } from 'idb-keyval';
-import { validateGame, type MyGame } from './my-games';
+import { mergeSourceUpdate, validateGame, type MyGame } from './my-games';
 
 // A separate database: never read or mutate the book library or its progress.
 const database = () => createStore('chessquest-my-games', 'games');
@@ -7,7 +7,7 @@ export const listGames = async () => (await values<MyGame>(database())).map(vali
 export const saveGame = (game: MyGame) => set(game.id, validateGame(game), database());
 export async function importOnce(game: MyGame): Promise<MyGame> {
   validateGame(game);
-  await update<MyGame>(game.id, existing => existing ?? game, database());
+  await update<MyGame>(game.id, existing => existing ? validateGame(mergeSourceUpdate(validateGame(existing), game)) : game, database());
   return validateGame(await get(game.id, database()));
 }
 
