@@ -2,6 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Board from '../Board';
+import MoveEntry from '../training/MoveEntry';
+import PositionEngine from './PositionEngine';
+import { createAnalysisLine, exportAnalysis, playAnalysis, replayAnalysis, type AnalysisLine } from '@/lib/analysis-line';
+import type { MoveInput } from '@/lib/puzzle';
 import { completeGame, confirmMove, discardHeldContinuation, editMove, exportPgn, importGame, moveLabel, replay, undoEdit, validateGame, type GameResult, type MyGame } from '@/lib/my-games';
 import { importOnce, listGames, openGameLink, saveGame } from '@/lib/my-games-store';
 import styles from './my-games.module.css';
@@ -130,21 +134,45 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
   const [moveText, setMoveText] = useState('');
   const [error, setError] = useState('');
   const [wholeGame, setWholeGame] = useState(false);
-  const last = compiled.history[ply - 1];
-  function navigate(value: number) { setCursor(Math.max(0, Math.min(game.moves.length, value))); }
+  const [line, setLine] = useState<AnalysisLine | null>(null);
+  const [lineError, setLineError] = useState('');
+  const [boardReset, setBoardReset] = useState(0);
+  const trial = useMemo(() => line ? replayAnalysis(line) : null, [line]);
+  const displayFen = line && trial ? trial.positions[line.cursor] : compiled.positions[ply];
+  const last = line && trial && line.cursor > 0 ? trial.history[line.cursor - 1] : compiled.history[ply - 1];
+  const displayPly = line ? line.cursor : ply;
+  const displayLimit = line ? line.moves.length : game.moves.length;
+  const exploring = line !== null;
+  function navigate(value: number) {
+    setLine(null); setLineError(''); setBoardReset(r => r + 1);
+    setCursor(Math.max(0, Math.min(game.moves.length, value)));
+  }
+  function navigateBoard(value: number) {
+    if (line) { setLine({ ...line, cursor: Math.max(0, Math.min(line.moves.length, value)) }); setLineError(''); setBoardReset(r => r + 1); }
+    else navigate(value);
+  }
+  function tryLineMove(input: MoveInput) {
+    try {
+      setLine(playAnalysis(line ?? createAnalysisLine(compiled.positions[ply], ply), input));
+      setLineError('');
+    } catch { setLineError('That move is not legal in this position. Try another move.'); setBoardReset(r => r + 1); }
+  }
   useEffect(() => {
     function keydown(e: KeyboardEvent) {
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable],dialog'))) return;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault(); setCursor(p => Math.max(0, Math.min(game.moves.length, Math.min(p, game.moves.length) + (e.key === 'ArrowLeft' ? -1 : 1))));
+        e.preventDefault(); const direction = e.key === 'ArrowLeft' ? -1 : 1;
+        if (exploring) setLine(current => current ? { ...current, cursor: Math.max(0, Math.min(current.moves.length, current.cursor + direction)) } : null);
+        else setCursor(p => Math.max(0, Math.min(game.moves.length, Math.min(p, game.moves.length) + direction)));
+        setBoardReset(r => r + 1);
       }
     }
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [game.moves.length]);
+  }, [game.moves.length, exploring]);
   function edit() {
     try {
-      const next = editMove(game, index, moveText); onChange(next); setCursor(index + 1);
+      const next = editMove(game, index, moveText); onChange(next); navigate(index + 1); setCursor(index + 1);
       setEditAt(-1); setMoveText(''); setError(''); setWholeGame(false);
     } catch (e) { setError((e as Error).message); }
   }
@@ -157,29 +185,45 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
     </div>}
     <div className={styles.layout}>
       <div className={styles.boardColumn}>
-        <div ref={boardFocus} tabIndex={-1} aria-label="Replay board" data-testid="game-board" data-orientation={orientation} data-ply={ply}>
-          <Board fen={compiled.positions[ply]} orientation={orientation} interactive={false} lastMove={last ? [last.from, last.to] : null} />
+        <div className={styles.lineHeading}>
+          {line ? <><strong>Trying a line · {displayFen.split(' ')[1] === 'w' ? 'White' : 'Black'} to move</strong><button className="btn" onClick={() => navigate(ply)}>Return to recorded game</button></>
+            : <><span>Drag a piece or tap two squares to try a line.</span><button className="btn" onClick={() => { setLine(createAnalysisLine(compiled.positions[ply], ply)); setLineError(''); setBoardReset(r => r + 1); }}>Try a line</button></>}
+        </div>
+        <div ref={boardFocus} tabIndex={-1} aria-label="Replay board" data-testid="game-board" data-orientation={orientation} data-ply={ply} data-analysis-ply={line?.cursor} data-mode={line ? 'analysis' : 'recorded'}>
+          <Board key={boardReset} fen={displayFen} orientation={orientation} interactive={true} onMove={tryLineMove} lastMove={last ? [last.from, last.to] : null} />
         </div>
         <div className={styles.controls} aria-label="Replay controls">
-          <button className="btn" aria-label="First position" disabled={ply === 0} onClick={() => navigate(0)}>Start</button>
-          <button className="btn" aria-label="Previous move" disabled={ply === 0} onClick={() => navigate(ply - 1)}>← Previous</button>
-          <button className="btn" aria-label="Next move" disabled={ply === game.moves.length} onClick={() => navigate(ply + 1)}>Next →</button>
-          <button className="btn" aria-label="Last entered position" disabled={ply === game.moves.length} onClick={() => navigate(game.moves.length)}>End</button>
+          <button className="btn" aria-label="First position" disabled={displayPly === 0} onClick={() => navigateBoard(0)}>Start</button>
+          <button className="btn" aria-label="Previous move" disabled={displayPly === 0} onClick={() => navigateBoard(displayPly - 1)}>← Previous</button>
+          <button className="btn" aria-label="Next move" disabled={displayPly === displayLimit} onClick={() => navigateBoard(displayPly + 1)}>Next →</button>
+          <button className="btn" aria-label="Last entered position" disabled={displayPly === displayLimit} onClick={() => navigateBoard(displayLimit)}>End</button>
           <button className="btn" onClick={() => { const side = orientation === 'black' ? 'white' : 'black'; setOrientation(side); onChange({ ...game, orientation: side, updatedAt: Date.now() }); }}>Flip board</button>
         </div>
-        <p className={styles.caption}>{ply ? `After ${moveLabel(ply - 1)}: ${game.moves[ply - 1]}` : 'Starting position'} · {orientation === 'black' ? 'Black' : 'White'}’s perspective<br />← / → keys navigate · Engine off</p>
-        <label className={styles.note}>My notes · {ply ? `after ${moveLabel(ply - 1)}` : 'before the game'}<textarea className="field" rows={5} maxLength={20000} value={game.notes[String(ply)] ?? ''} placeholder="What was I thinking? What would I reconsider?" onChange={e => onChange({ ...game, notes: { ...game.notes, [String(ply)]: e.target.value }, updatedAt: Date.now() })} /></label>
+        <p className={styles.caption}>{line ? `Temporary line from before ${moveLabel(line.basePly)} · ${line.cursor} / ${line.moves.length} half-moves` : ply ? `After ${moveLabel(ply - 1)}: ${game.moves[ply - 1]}` : 'Starting position'} · {orientation === 'black' ? 'Black' : 'White'}’s perspective<br />← / → keys navigate {line ? 'your line' : 'the recorded game'}.</p>
+        {line && <section className={styles.trial} aria-label="Temporary analysis line">
+          <p>Play both sides. These moves do not change your recorded game or its verification.</p>
+          <MoveEntry key={`${displayFen}:${boardReset}`} fen={displayFen} disabled={false} onMove={tryLineMove} />
+          {lineError && <p role="alert">{lineError}</p>}
+          <div className={styles.trialMoves} aria-label="Analysis moves"><button className="btn" aria-current={line.cursor === 0 ? 'step' : undefined} onClick={() => navigateBoard(0)}>Line start</button>{line.moves.map((san, i) => <button className="btn" key={i} aria-current={line.cursor === i + 1 ? 'step' : undefined} onClick={() => navigateBoard(i + 1)}>{moveLabel(line.basePly + i)} {san}</button>)}</div>
+          <div className={styles.controls}><button className="btn" onClick={() => { setLine(createAnalysisLine(line.startFen, line.basePly)); setLineError(''); setBoardReset(r => r + 1); }}>Reset line</button><button className="btn" disabled={!line.moves.length} onClick={() => download('analysis-line.pgn', exportAnalysis(line), 'application/x-chess-pgn')}>Download this line</button></div>
+          <p className={styles.caption}>This line is temporary. Download it to keep a copy. Playing a different move after stepping back replaces only the rest of this trial line.</p>
+        </section>}
+        {lineError && !line && <p role="alert">{lineError}</p>}
+        <PositionEngine fen={displayFen} onTryMove={tryLineMove} />
+        {!line && <label className={styles.note}>My notes · {ply ? `after ${moveLabel(ply - 1)}` : 'before the game'}<textarea className="field" rows={5} maxLength={20000} value={game.notes[String(ply)] ?? ''} placeholder="What was I thinking? What would I reconsider?" onChange={e => onChange({ ...game, notes: { ...game.notes, [String(ply)]: e.target.value }, updatedAt: Date.now() })} /></label>}
       </div>
       <div className={styles.notation}>
         <div className={styles.panel}><h3>Moves</h3><p className={styles.caption}>Click any move to replay it. ✓ = checked against your source.</p>
           <ol className={styles.moves} aria-label="Game notation">{Array.from({ length: Math.ceil(game.moves.length / 2) }, (_, row) => <li key={row}><span>{row + 1}.</span>{game.moves.slice(row * 2, row * 2 + 2).map((san, side) => { const i = row * 2 + side; return <button key={i} aria-label={`${moveLabel(i)} ${san}`} aria-current={ply === i + 1 ? 'step' : undefined} onClick={() => navigate(i + 1)}>{san}<small>{i < game.confirmedPlies ? '✓' : 'draft'}</small></button>; })}</li>)}</ol>
         </div>
+        {line && <p className={styles.caption}>Return to the recorded game to edit or verify its notation. Clicking a recorded move also leaves your temporary line.</p>}
+        <fieldset disabled={!!line} className={styles.transcription}>
         <section className={styles.panel} aria-label="Correct or extend notation"><h3>Correct or extend notation</h3><p>Enter one move from your scoresheet. Stop if it is unclear.</p>
           <label>Move to edit<select className="field" value={index} onChange={e => { const next = Number(e.target.value); setEditAt(next); setMoveText(game.moves[next] ?? ''); navigate(next); setError(''); }}>{Array.from({ length: game.moves.length + 1 }, (_, i) => <option key={i} value={i}>{moveLabel(i)}{i < game.moves.length ? ` · ${game.moves[i]}` : ' · add next move'}</option>)}</select></label>
           <label>Move (SAN)<input className="field" value={moveText} autoComplete="off" spellCheck={false} placeholder="e.g. Nc3" onChange={e => setMoveText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') edit(); }} /></label>
           {index < game.moves.length - 1 && <p className={styles.caption}>Changing this move holds the later moves for review. The earlier prefix stays intact. Undo restores the original moves and notes.</p>}
           {error && <p role="alert">{error}</p>}
-          <div className={styles.controls}><button className="btn" disabled={!moveText.trim()} onClick={edit}>Save move as provisional</button>{game.history.length > 0 && <button className="btn" onClick={() => { onChange(undoEdit(game)); setError(''); setEditAt(-1); setWholeGame(false); }}>Undo notation edit</button>}</div>
+          <div className={styles.controls}><button className="btn" disabled={!moveText.trim()} onClick={edit}>Save move as provisional</button>{game.history.length > 0 && <button className="btn" onClick={() => { onChange(undoEdit(game)); navigate(ply); setError(''); setEditAt(-1); setWholeGame(false); }}>Undo notation edit</button>}</div>
           {game.heldContinuation.length > 0 && <details><summary>Earlier continuation held for review ({game.heldContinuation.length} moves)</summary><p>{game.heldContinuation.join(' ')}</p><p>These moves are preserved but not replayed. Re-enter them one at a time only after checking your source.</p><button className="btn" onClick={() => { if (window.confirm('Clear this old continuation from the review list? Only do this after checking your source. Undo can restore it.')) onChange(discardHeldContinuation(game)); }}>Clear reviewed old continuation</button></details>}
         </section>
         {!game.complete && <section className={styles.panel} aria-label="Source verification"><h3>Check against the scoresheet</h3>
@@ -188,6 +232,7 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
             <button className="btn" disabled={ply !== game.confirmedPlies + 1} onClick={() => { const next = confirmMove(game); onChange(next); navigate(Math.min(next.confirmedPlies + 1, game.moves.length)); }}>I confirm {moveLabel(game.confirmedPlies)} matches my source</button>
           </> : <><p>The moves entered are source-confirmed. Keep this a draft if any moves are still missing.</p><label className={styles.checkbox}><input type="checkbox" checked={wholeGame} onChange={e => setWholeGame(e.target.checked)} />This is the entire game, and the actual result is correct.</label><button className="btn" disabled={!wholeGame || !game.moves.length || !!game.heldContinuation.length} onClick={() => { try { onChange(completeGame(game)); } catch (e) { setError((e as Error).message); } }}>Mark full game verified</button></>}
         </section>}
+        </fieldset>
       </div>
     </div>
     <div className={styles.controls}><button className="btn" onClick={() => download(`game-${game.id}.json`, JSON.stringify(game, null, 2), 'application/json')}>Download private backup</button><button className="btn" onClick={() => download(`game-${game.id}.pgn`, exportPgn(game), 'application/x-chess-pgn')}>Download {game.complete ? 'verified' : 'draft'} PGN</button></div>
