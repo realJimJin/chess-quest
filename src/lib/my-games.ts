@@ -1,8 +1,10 @@
 import { Chess } from 'chess.js';
 import { splitPgn } from './openings/pgn';
+import { validateReading, type SavedScoresheet } from './scoresheet';
 
 export type GameResult = '*' | '1-0' | '0-1' | '1/2-1/2';
 export interface GameRevision {
+  scoresheet?: SavedScoresheet;
   moves: string[];
   notes: Record<string, string>;
   confirmedPlies: number;
@@ -72,7 +74,7 @@ export function importGame(pgn: string, actualResult?: GameResult): MyGame {
 }
 
 function revision(game: GameRevision): GameRevision {
-  return { moves: [...game.moves], notes: { ...game.notes }, confirmedPlies: game.confirmedPlies, complete: game.complete, heldContinuation: [...game.heldContinuation] };
+  return { moves: [...game.moves], notes: { ...game.notes }, confirmedPlies: game.confirmedPlies, complete: game.complete, heldContinuation: [...game.heldContinuation], ...(game.scoresheet ? { scoresheet: structuredClone(game.scoresheet) } : {}) };
 }
 
 /** A later source review may extend an agreeing draft, never overwrite an edit. */
@@ -161,6 +163,10 @@ export function validateGame(raw: unknown): MyGame {
       !Number.isFinite(g.updatedAt) || !Array.isArray(g.history) || g.history.length > 10 ||
       (g.sourceRevision !== undefined && (!Number.isInteger(g.sourceRevision) || g.sourceRevision < 1))) throw new Error('Invalid private game file.');
   for (const r of [g, ...g.history]) {
+    if (r?.scoresheet) {
+      if (typeof r.scoresheet.photoId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(r.scoresheet.photoId)) throw new Error('Invalid scoresheet photo reference.');
+      validateReading(r.scoresheet.reading);
+    }
     if (!r || !Array.isArray(r.moves) || r.moves.length > 1000 || r.moves.some(m => typeof m !== 'string' || m.length > 20) ||
         !Number.isInteger(r.confirmedPlies) || r.confirmedPlies < 0 || r.confirmedPlies > r.moves.length || typeof r.complete !== 'boolean' ||
         !Array.isArray(r.heldContinuation) || r.heldContinuation.length > 1000 || r.heldContinuation.some(m => typeof m !== 'string' || m.length > 20) ||

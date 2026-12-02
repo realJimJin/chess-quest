@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Board from '../Board';
 import MoveEntry from '../training/MoveEntry';
 import PositionEngine from './PositionEngine';
+import PhotoImport from './PhotoImport';
+import PhotoSource from './PhotoSource';
 import { createAnalysisLine, exportAnalysis, playAnalysis, replayAnalysis, type AnalysisLine } from '@/lib/analysis-line';
 import type { MoveInput } from '@/lib/puzzle';
 import { completeGame, confirmMove, discardHeldContinuation, editMove, exportPgn, importGame, moveLabel, replay, undoEdit, validateGame, type GameResult, type MyGame } from '@/lib/my-games';
@@ -26,6 +28,7 @@ export default function MyGamesPage() {
   const [actual, setActual] = useState<GameResult>('*');
   const [busy, setBusy] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showPhoto, setShowPhoto] = useState(false);
   const queue = useRef(Promise.resolve());
   const request = useRef(0);
 
@@ -68,7 +71,7 @@ export default function MyGamesPage() {
   async function add(game: MyGame) {
     const saved = await importOnce(game);
     setGames(current => [saved, ...current.filter(g => g.id !== saved.id)]);
-    select(saved); setShowImport(false); setPgn(''); setStatus('Private draft saved on this device.');
+    select(saved); setShowPhoto(false); setShowImport(false); setPgn(''); setStatus('Private draft saved on this device.');
   }
   async function importPgn() {
     setBusy(true); setError('');
@@ -89,12 +92,13 @@ export default function MyGamesPage() {
   }
   const game = games.find(g => g.id === selected);
   return <section className={styles.page}>
-    <header className={styles.heading}><div><p className="eyebrow">YOUR CHESS JOURNAL</p><h1>My Games</h1><p>Replay first. Think for yourself. Keep your own notes.</p></div><button className="btn" disabled={!ready} onClick={() => setShowImport(!showImport)}>Import game</button></header>
+    <header className={styles.heading}><div><p className="eyebrow">YOUR CHESS JOURNAL</p><h1>My Games</h1><p>Replay first. Think for yourself. Keep your own notes.</p></div><div className={styles.controls}><button className="btn btn-primary" disabled={!ready} onClick={() => setShowPhoto(true)}>Scan scoresheet</button><button className="btn" disabled={!ready} onClick={() => setShowImport(!showImport)}>Import PGN</button></div></header>
     <p className={styles.privacy}>Private to this browser · Saved on this device, without account sync. Download a backup to move your games and notes to another device.</p>
     {error && <div role="alert" className="notice-error">{error}{game && <button className="btn" onClick={() => persist(game)}>Retry saving</button>}</div>}
     <p role="status" className={styles.status}>{status}</p>
     {!ready && !error && <p>Opening your private games…</p>}
-    {(showImport || (ready && !games.length)) && <section className={`card ${styles.importer}`} aria-label="Import a private game">
+    {showPhoto && <PhotoImport onSave={add} onClose={() => setShowPhoto(false)} />}
+    {(!showPhoto && (showImport || (ready && !games.length))) && <section className={`card ${styles.importer}`} aria-label="Import a private game">
       <h2>Import one game</h2><p>PGN stays on this device. Imported moves begin as a draft, even when they are legal.</p>
       <label>PGN or private JSON backup<input className="field" type="file" accept=".pgn,.json,text/plain" disabled={busy} onChange={e => { void file(e.target.files?.[0]); e.target.value = ''; }} /></label>
       <label>PGN<textarea className="field" value={pgn} rows={7} onChange={e => setPgn(e.target.value)} placeholder={'[White "White player"]\n[Black "Black player"]\n\n1. e4 e5 *'} /></label>
@@ -102,7 +106,7 @@ export default function MyGamesPage() {
       <button className="btn btn-primary" disabled={!pgn.trim() || busy || !ready} onClick={() => void importPgn()}>Save draft &amp; open replay</button>
     </section>}
     {games.length > 0 && <label className={styles.selector}>Your games<select className="field" value={game?.id ?? ''} onChange={e => { const g = games.find(g => g.id === e.target.value); if (g) select(g); }}><option value="" disabled>Choose a game</option>{games.map(g => <option key={g.id} value={g.id}>{g.headers.White || 'White'} — {g.headers.Black || 'Black'} · {g.headers.Event || 'Game'}{g.headers.Round ? ` · R${g.headers.Round}` : ''} · {g.complete ? 'Verified' : 'Draft'}</option>)}</select></label>}
-    {game && <GameReplay key={`${game.id}:${game.sourceRevision ?? 0}`} game={game} onChange={persist} />}
+    {!showPhoto && game && <GameReplay key={`${game.id}:${game.sourceRevision ?? 0}`} game={game} onChange={persist} />}
   </section>;
 }
 
@@ -189,9 +193,7 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
           {line ? <><strong>Trying a line · {displayFen.split(' ')[1] === 'w' ? 'White' : 'Black'} to move</strong><button className="btn" onClick={() => navigate(ply)}>Return to recorded game</button></>
             : <><span>Drag a piece or tap two squares to try a line.</span><button className="btn" onClick={() => { setLine(createAnalysisLine(compiled.positions[ply], ply)); setLineError(''); setBoardReset(r => r + 1); }}>Try a line</button></>}
         </div>
-        <div ref={boardFocus} tabIndex={-1} aria-label="Replay board" data-testid="game-board" data-orientation={orientation} data-ply={ply} data-analysis-ply={line?.cursor} data-mode={line ? 'analysis' : 'recorded'}>
-          <Board resetKey={boardReset} fen={displayFen} orientation={orientation} interactive={true} onMove={tryLineMove} lastMove={last ? [last.from, last.to] : null} />
-        </div>
+        <PositionEngine fen={displayFen} orientation={orientation} onTryMove={tryLineMove} controls={
         <div className={styles.controls} aria-label="Replay controls">
           <button className="btn" aria-label="First position" disabled={displayPly === 0} onClick={() => navigateBoard(0)}>Start</button>
           <button className="btn" aria-label="Previous move" disabled={displayPly === 0} onClick={() => navigateBoard(displayPly - 1)}>← Previous</button>
@@ -199,6 +201,11 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
           <button className="btn" aria-label="Last entered position" disabled={displayPly === displayLimit} onClick={() => navigateBoard(displayLimit)}>End</button>
           <button className="btn" onClick={() => { const side = orientation === 'black' ? 'white' : 'black'; setOrientation(side); onChange({ ...game, orientation: side, updatedAt: Date.now() }); }}>Flip board</button>
         </div>
+        }>
+        <div ref={boardFocus} tabIndex={-1} aria-label="Replay board" data-testid="game-board" data-orientation={orientation} data-ply={ply} data-analysis-ply={line?.cursor} data-mode={line ? 'analysis' : 'recorded'}>
+          <Board resetKey={boardReset} fen={displayFen} orientation={orientation} interactive={true} onMove={tryLineMove} lastMove={last ? [last.from, last.to] : null} />
+        </div>
+        </PositionEngine>
         <p className={styles.caption}>{line ? `Temporary line from before ${moveLabel(line.basePly)} · ${line.cursor} / ${line.moves.length} half-moves` : ply ? `After ${moveLabel(ply - 1)}: ${game.moves[ply - 1]}` : 'Starting position'} · {orientation === 'black' ? 'Black' : 'White'}’s perspective<br />← / → keys navigate {line ? 'your line' : 'the recorded game'}.</p>
         {line && <section className={styles.trial} aria-label="Temporary analysis line">
           <p>Play both sides. These moves do not change your recorded game or its verification.</p>
@@ -209,7 +216,6 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
           <p className={styles.caption}>This line is temporary. Download it to keep a copy. Playing a different move after stepping back replaces only the rest of this trial line.</p>
         </section>}
         {lineError && !line && <p role="alert">{lineError}</p>}
-        <PositionEngine fen={displayFen} onTryMove={tryLineMove} />
         {!line && <label className={styles.note}>My notes · {ply ? `after ${moveLabel(ply - 1)}` : 'before the game'}<textarea className="field" rows={5} maxLength={20000} value={game.notes[String(ply)] ?? ''} placeholder="What was I thinking? What would I reconsider?" onChange={e => onChange({ ...game, notes: { ...game.notes, [String(ply)]: e.target.value }, updatedAt: Date.now() })} /></label>}
       </div>
       <div className={styles.notation}>
@@ -218,6 +224,7 @@ function GameReplay({ game, onChange }: { game: MyGame; onChange: (game: MyGame)
         </div>
         {line && <p className={styles.caption}>Return to the recorded game to edit or verify its notation. Clicking a recorded move also leaves your temporary line.</p>}
         <fieldset disabled={!!line} className={styles.transcription}>
+        <PhotoSource game={game} onChange={onChange} onShowPosition={() => navigate(game.moves.length)} />
         <section className={styles.panel} aria-label="Correct or extend notation"><h3>Correct or extend notation</h3><p>Enter one move from your scoresheet. Stop if it is unclear.</p>
           <label>Move to edit<select className="field" value={index} onChange={e => { const next = Number(e.target.value); setEditAt(next); setMoveText(game.moves[next] ?? ''); navigate(next); setError(''); }}>{Array.from({ length: game.moves.length + 1 }, (_, i) => <option key={i} value={i}>{moveLabel(i)}{i < game.moves.length ? ` · ${game.moves[i]}` : ' · add next move'}</option>)}</select></label>
           <label>Move (SAN)<input className="field" value={moveText} autoComplete="off" spellCheck={false} placeholder="e.g. Nc3" onChange={e => setMoveText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') edit(); }} /></label>

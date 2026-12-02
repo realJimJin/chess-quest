@@ -24,6 +24,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo of your chess scoresheet to turn it into a reviewable game.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a scoresheet photo to transcribe and review your game.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
