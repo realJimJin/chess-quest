@@ -34,7 +34,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     <div className="app-content">
       <header className="app-header" data-chrome><Link href="/" className="wordmark">CHESS<span>QUEST</span><small>A place to think.</small></Link><div className="header-status"><span>YOUR PERSONAL STUDY SPACE</span><AccountChip /><Link href="/profile" className="mobile-profile" aria-label="Your profile and settings"><QuestIcon name="user" /></Link></div></header>
       <main id="main-content" className="app-main"><ProgressNotice />{children}</main>
-      <footer className="app-footer" data-chrome><span>A small library. A deeper understanding.</span><div><Link href="/coach">Coach</Link><Link href="/profile">Profile</Link><Link href="/privacy">Privacy</Link><Link href="/support">Support &amp; license</Link></div></footer>
+      <footer className="app-footer" data-chrome><span>A small library. A deeper understanding.</span><div>{!IS_IOS && <Link href="/studies/private">Private studies</Link>}<Link href="/coach">Coach</Link><Link href="/profile">Profile</Link><Link href="/privacy">Privacy</Link><Link href="/support">Support &amp; license</Link></div></footer>
     </div>
   </div></AppProvider>;
 }

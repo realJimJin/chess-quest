@@ -76,6 +76,7 @@ xcuserdata/
 *.epub
 *.djvu
 private/
+!src/app/studies/private/
 
 # Full user books and encrypted one-time deliveries never go in the public repo.
 /public/private-import/
